@@ -1,5 +1,3 @@
-"""Discrete D- and A-optimal placement using additive beacon information."""
-
 from dataclasses import dataclass
 from itertools import combinations
 from math import comb
@@ -8,7 +6,7 @@ import numpy as np
 
 
 def perimeter_candidates(size_m: tuple[float, float], count: int, inset_m: float) -> np.ndarray:
-    """Space candidates uniformly in arc length on an inset rectangular perimeter."""
+    """Uniform arc-length spacing from the lower-left inset corner."""
     width, height = np.asarray(size_m) - 2 * inset_m
     if count < 1 or inset_m < 0 or min(width, height) <= 0:
         raise ValueError("Invalid perimeter count or inset.")
@@ -28,7 +26,7 @@ def uniform_indices(candidate_count: int, beacon_count: int) -> tuple[int, ...]:
 
 
 def design_score(information: np.ndarray, criterion: str, ridge: float = 1e-6) -> float:
-    """Score a grid of information matrices. Larger is better for either criterion."""
+    """Mean log determinant or negative mean inverse trace."""
     if ridge <= 0:
         raise ValueError("The design ridge must be positive.")
     regularized = information + ridge * np.eye(information.shape[-1])
@@ -58,7 +56,6 @@ def optimize_beacons(
     *,
     exhaustive_limit: int = 20_000,
 ) -> Placement:
-    """Enumerate small candidate sets and use deterministic exchange for larger ones."""
     link_qfim = np.asarray(link_qfim, dtype=float)
     if link_qfim.ndim != 4 or len(link_qfim) == 0 or link_qfim.shape[-1] != link_qfim.shape[-2]:
         raise ValueError("Expected (grid points, candidates, dimension, dimension) QFIMs.")

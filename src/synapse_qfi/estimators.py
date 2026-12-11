@@ -1,5 +1,3 @@
-"""RSSI trilateration, a constant-velocity EKF, and phase particle tracking."""
-
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,7 +22,6 @@ class RadioMap:
 
 
 def rssi_trilateration(model: RadioMap, rssi_dbm: np.ndarray) -> np.ndarray:
-    """Solve independent weighted range fits with map-based RSSI initialization."""
     observed = np.asarray(rssi_dbm, dtype=float)
     grid, _ = cell_grid(model.floor, 0.35)
     grid = grid[model.floor.contains(grid)]
@@ -69,7 +66,6 @@ def rssi_ekf(
     initial_position_m: np.ndarray | None = None,
     acceleration_density: float = 0.8,
 ) -> np.ndarray:
-    """Track [position, velocity] using the mapped RSSI observation and its Jacobian."""
     if dt_s <= 0 or acceleration_density <= 0 or len(rssi_dbm) == 0:
         raise ValueError("EKF needs observations, positive time step and acceleration density.")
     dimension = model.floor.dimension
@@ -148,7 +144,7 @@ class PhaseBayesTracker:
         self, rssi: np.ndarray, counts: np.ndarray, rng: np.random.Generator
     ) -> tuple[np.ndarray, np.ndarray]:
         floor = self.model.floor
-        # Resolve narrow wall shadows while keeping the volumetric search affordable.
+        # the finer 2d grid resolves narrow changes in wall visibility
         spacing, keep = (0.06, 180) if floor.dimension == 2 else (0.12, 72)
         grid, widths = cell_grid(floor, spacing)
         grid = grid[floor.contains(grid)]
@@ -179,7 +175,6 @@ class PhaseBayesTracker:
         dt_s: float,
         rng: np.random.Generator,
     ) -> np.ndarray:
-        """Filter RSSI and binomial outcomes with tempered resampling and QFI proposals."""
         if dt_s <= 0 or len(rssi_dbm) == 0 or len(rssi_dbm) != len(phase_counts):
             raise ValueError("Phase tracking needs aligned observations and a positive time step.")
         dimension = self.model.floor.dimension

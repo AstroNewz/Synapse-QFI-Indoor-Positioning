@@ -1,5 +1,3 @@
-"""Local information matrices and Cramér–Rao bounds in position coordinates."""
-
 from dataclasses import dataclass
 
 import numpy as np
@@ -8,7 +6,7 @@ from .quantum_sensor import EquatorialReadout, ProbeResponse
 
 
 def density_qfim(density: np.ndarray, derivative: np.ndarray) -> np.ndarray:
-    """Exact SLD quantum information from a density matrix and its first derivatives."""
+    """SLD QFIM from density derivatives in the original basis."""
     density = np.asarray(density, dtype=complex)
     derivative = np.asarray(derivative, dtype=complex)
     if density.ndim != 2 or density.shape[0] != density.shape[1]:
@@ -28,7 +26,6 @@ def density_qfim(density: np.ndarray, derivative: np.ndarray) -> np.ndarray:
 def quantum_fim(
     response: ProbeResponse, preparations: int = 1, *, per_link: bool = False
 ) -> np.ndarray:
-    """Exact QFIM for independent logical equatorial blocks."""
     phase_term = response.visibility[..., None] * response.phase_gradient
     complement = 1 - response.visibility**2
     contrast_term = np.divide(
@@ -45,7 +42,6 @@ def quantum_fim(
 def classical_fim(
     response: ProbeResponse, readout: EquatorialReadout, *, per_link: bool = False
 ) -> np.ndarray:
-    """Exact binomial FIM of the same preparations measured along fixed axes."""
     angle = response.phase[..., None] - readout.axes_rad
     cosine, sine = np.cos(angle), np.sin(angle)
     mean = response.visibility[..., None] * cosine
@@ -63,7 +59,7 @@ def classical_fim(
 
 
 def gaussian_mean_fim(mean_gradient: np.ndarray, deviation: np.ndarray) -> np.ndarray:
-    """Classical FIM for independent Gaussian readings with locally fixed variance."""
+    """Gaussian FIM with independent observations and locally fixed variances."""
     score = mean_gradient / deviation[..., None]
     return np.einsum("...li,...lj->...ij", score, score)
 
@@ -76,7 +72,7 @@ class CramerRaoBound:
 
 
 def cramer_rao(information: np.ndarray, rtol: float = 1e-12) -> CramerRaoBound:
-    """Invert identifiable matrices and report infinite total variance for singular ones."""
+    """Singular information gives an infinite bound trace."""
     information = np.asarray(information, dtype=float)
     eigenvalues, vectors = np.linalg.eigh(information)
     cutoff = rtol * np.max(np.abs(eigenvalues), axis=-1, keepdims=True)

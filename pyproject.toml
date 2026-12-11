@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "synapse-qfi"
 version = "0.1.0"
-description = "Quantum Fisher information for indoor beacon placement and phase tracking"
+description = "Indoor beacon placement and phase tracking with quantum Fisher information"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

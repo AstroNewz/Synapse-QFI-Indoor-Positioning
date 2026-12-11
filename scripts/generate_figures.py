@@ -1,5 +1,3 @@
-"""Regenerate the PNG diagnostics and optionally sync the README tables."""
-
 import argparse
 import json
 from math import comb
@@ -8,91 +6,121 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 
-matplotlib.use("Agg")
-
 from synapse_qfi.benchmark import ESTIMATOR_NAMES, LAYOUT_NAMES
 from synapse_qfi.plotting import plot_bounds, plot_error_cdf, plot_trajectories
 
 
-START = "<!-- benchmark:start -->"
-END = "<!-- benchmark:end -->"
+def _number(value: float | None, scale: float = 1_000, digits: int = 2) -> str:
+    return f"{scale * value:,.{digits}f}" if value is not None else "n/a"
 
 
-def _number(value: float | None, scale: float = 1, digits: int = 3) -> str:
-    return f"{scale * value:.{digits}f}" if value is not None else "∞"
+def abstract_markdown(summary: dict) -> str:
+    config = summary["config"]
+    mode = "Bell" if config["probe_mode"] == "bell" else "product"
+    uniform, optimized = (
+        _number(summary["layouts"][name]["tracking"]["phase_bayes"]["rmse_m"])
+        for name in LAYOUT_NAMES
+    )
+    return (
+        "Synapse uses quantum Fisher information to place indoor beacons and track positions with "
+        "Bell or product probes under concrete-wall loss, Rician fading, and mapped geomagnetic anomalies. "
+        f"In the {config['steps']}-frame {mode} probe simulation, phase-tracking RMSE was "
+        f"**{uniform} mm** with uniform placement and **{optimized} mm** with QFI-optimized placement."
+    )
 
 
 def benchmark_markdown(summary: dict) -> str:
     config = summary["config"]
     candidates = len(summary["candidate_positions_m"])
+    beacon_count = config["beacon_count"]
+    criterion = {"logdet": "D-optimal", "trace": "A-optimal"}[config["criterion"]]
     search = summary["placement_search"]["method"]
     if search == "exhaustive":
-        search_description = f"exhaustive search over {comb(candidates, config['beacon_count']):,} layouts"
+        search_description = f"scored all {comb(candidates, beacon_count):,} layouts"
     else:
-        search_description = "greedy placement followed by one-beacon exchange"
+        search_description = "used greedy placement and one-beacon exchanges"
+    layouts = [summary["layouts"][name] for name in LAYOUT_NAMES]
+    sites = [", ".join(map(str, layout["candidate_indices"])) for layout in layouts]
     lines = [
-        "## Reference benchmark",
+        f"The run used seed `{config['seed']}`, a {config['dt_s']:.2f} s sample interval, "
+        f"and {config['shots_per_axis']} preparations per readout axis and beacon. "
+        f"Each layout uses {beacon_count} of {candidates} perimeter sites. "
+        f"The {criterion} search {search_description} on {summary['grid_points']} free cells "
+        f"with a target spacing of {config['grid_spacing_m']:g} m.",
         "",
-        f"The reference run used seed `{config['seed']}` and {config['steps']} steps sampled at "
-        f"{config['dt_s']:.2f} s intervals. The `{config['probe_mode']}` probe used {config['shots_per_axis']} preparations "
-        f"per readout axis and beacon. The `{config['criterion']}` criterion used {search_description}. "
-        f"Each layout used {config['beacon_count']} of {candidates} candidates and was scored over "
-        f"{summary['grid_points']} free cells at a target spacing of {config['grid_spacing_m']:g} m.",
-        "",
-        "| Layout | Candidate indices | Mean log det QFIM | Mean QCRB trace (cm²) | "
-        "Median QCRB RMS (cm) | Median readout CRB RMS (cm) | Median RSSI CRB RMS (m) |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: |",
+        "| Placement metric | Uniform | QFI-optimized |",
+        "| --- | ---: | ---: |",
+        f"| Candidate indices | `{sites[0]}` | `{sites[1]}` |",
     ]
-    tracks = []
-    for name, label in LAYOUT_NAMES.items():
-        layout = summary["layouts"][name]
-        design = layout["design"]
-        indices = ", ".join(map(str, layout["candidate_indices"]))
-        row = [
-            label, indices, _number(design["mean_logdet_qfim"]),
-            _number(design["mean_qcrb_trace_m2"], 10_000),
-            _number(design["median_qcrb_rms_m"], 100),
-            _number(design["median_readout_crb_rms_m"], 100),
-            _number(design["median_rssi_crb_rms_m"]),
-        ]
-        lines.append("| " + " | ".join(row) + " |")
-        for key, estimator in ESTIMATOR_NAMES.items():
-            metrics = layout["tracking"][key]
-            errors = [_number(metrics[field], digits=4) for field in ("rmse_m", "median_m", "p95_m")]
-            row = [label, estimator, *errors]
-            tracks.append("| " + " | ".join(row) + " |")
+    for label, field, scale, digits in (
+        ("Mean log det QFIM", "mean_logdet_qfim", 1, 3),
+        ("Mean QCRB trace (mm²)", "mean_qcrb_trace_m2", 1_000_000, 2),
+        ("Median QCRB RMS (mm)", "median_qcrb_rms_m", 1_000, 2),
+        ("Median equatorial CRB RMS (mm)", "median_readout_crb_rms_m", 1_000, 2),
+        ("Median RSSI CRB RMS (mm)", "median_rssi_crb_rms_m", 1_000, 2),
+    ):
+        values = [_number(layout["design"][field], scale, digits) for layout in layouts]
+        lines.append(f"| {label} | {values[0]} | {values[1]} |")
+
     lines.extend([
         "",
-        "| Layout | Estimator | Position RMSE (m) | Median error (m) | 95th percentile error (m) |",
-        "| --- | --- | ---: | ---: | ---: |",
-        *tracks,
-        "",
+        "| Tracker | Uniform RMSE (mm) | QFI RMSE (mm) | Uniform p95 (mm) | QFI p95 (mm) |",
+        "| --- | ---: | ---: | ---: | ---: |",
     ])
+    for estimator, label in ESTIMATOR_NAMES.items():
+        cells = [label]
+        for metric in ("rmse_m", "p95_m"):
+            for layout in layouts:
+                tracking = layout["tracking"]
+                value = tracking[estimator][metric]
+                text = _number(value)
+                best = min(result[metric] for result in tracking.values())
+                cells.append(f"**{text}**" if value == best else text)
+        lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)
+
+
+def cdf_caption(summary: dict) -> str:
+    uniform, optimized = (
+        _number(summary["layouts"][name]["tracking"]["phase_bayes"]["median_m"])
+        for name in LAYOUT_NAMES
+    )
+    return (
+        f"*Median phase error is {uniform} mm with uniform placement "
+        f"and {optimized} mm with QFI-optimized placement.*"
+    )
 
 
 def sync_readme(path: Path, summary: dict, *, check: bool) -> None:
     original = path.read_text(encoding="utf-8")
-    before, start, tail = original.partition(START)
-    _, end, after = tail.partition(END)
-    if not start or not end:
-        raise ValueError("README is missing benchmark markers.")
-    updated = before + start + "\n\n" + benchmark_markdown(summary).rstrip() + "\n\n" + end + after
+    updated = original
+    for name, content in (
+        ("abstract", abstract_markdown(summary)),
+        ("benchmark", benchmark_markdown(summary)),
+        ("cdf", cdf_caption(summary)),
+    ):
+        before, start, tail = updated.partition(f"<!-- {name}:start -->")
+        _, end, after = tail.partition(f"<!-- {name}:end -->")
+        if not start or not end:
+            raise ValueError(f"README is missing {name} markers.")
+        updated = before + start + "\n\n" + content + "\n\n" + end + after
     if check and original != updated:
-        raise SystemExit("README benchmark tables differ from the saved results.")
+        raise SystemExit("README metrics differ from the saved summary.")
     if not check:
         path.write_text(updated, encoding="utf-8", newline="\n")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    matplotlib.use("Agg")
+    parser = argparse.ArgumentParser(description="Render benchmark figures and sync the README.")
     parser.add_argument("--results", type=Path, default=Path("results"))
     parser.add_argument("--assets", type=Path, default=Path("assets"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update-readme", action="store_true")
     mode.add_argument("--check-readme", action="store_true")
     args = parser.parse_args()
-    summary = json.loads((args.results / "summary.json").read_text(encoding="utf-8"))
+    summary_path = args.results / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
     bounds, tracking = (
         np.genfromtxt(args.results / filename, delimiter=",", names=True, dtype=None, encoding="utf-8")
         for filename in ("bounds.csv", "tracking.csv")
@@ -103,7 +131,9 @@ def main() -> None:
     plot_error_cdf(tracking, args.assets / "error_cdf.png")
     if args.update_readme or args.check_readme:
         sync_readme(Path("README.md"), summary, check=args.check_readme)
-    print(f"Saved three figures in {args.assets.resolve()}")
+    print(f"Wrote 3 PNGs to {args.assets.as_posix()}")
+    if args.check_readme:
+        print(f"README metrics match {summary_path.as_posix()}")
 
 
 if __name__ == "__main__":

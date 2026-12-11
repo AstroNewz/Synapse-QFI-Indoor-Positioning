@@ -2,9 +2,18 @@ import numpy as np
 import pytest
 
 from synapse_qfi.beacon_optimizer import perimeter_candidates
-from synapse_qfi.benchmark import reference_floorplan, reference_trajectory, tracking_metrics
+from synapse_qfi.benchmark import (
+    reference_floorplan,
+    reference_trajectory,
+    tracking_metrics,
+)
 from synapse_qfi.environment import Floorplan, MagneticAnomaly, RicianChannel, Wall
-from synapse_qfi.estimators import PhaseBayesTracker, RadioMap, rssi_ekf, rssi_trilateration
+from synapse_qfi.estimators import (
+    PhaseBayesTracker,
+    RadioMap,
+    rssi_ekf,
+    rssi_trilateration,
+)
 from synapse_qfi.quantum_sensor import EquatorialReadout, QuantumProbe
 
 

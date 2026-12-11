@@ -1,9 +1,18 @@
 import numpy as np
 import pytest
 
-from synapse_qfi.beacon_optimizer import design_score, optimize_beacons, perimeter_candidates
+from synapse_qfi.beacon_optimizer import (
+    design_score,
+    optimize_beacons,
+    perimeter_candidates,
+)
 from synapse_qfi.environment import Floorplan, MagneticAnomaly, RicianChannel, cell_grid
-from synapse_qfi.fisher_bounds import classical_fim, cramer_rao, density_qfim, quantum_fim
+from synapse_qfi.fisher_bounds import (
+    classical_fim,
+    cramer_rao,
+    density_qfim,
+    quantum_fim,
+)
 from synapse_qfi.quantum_sensor import EquatorialReadout, QuantumProbe, probe_density
 
 

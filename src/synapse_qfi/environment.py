@@ -1,9 +1,6 @@
-"""Indoor geometry, mapped magnetic anomalies, and Rician RF links."""
-
 from dataclasses import dataclass
 
 import numpy as np
-
 
 C_M_S = 299_792_458.0
 
@@ -24,7 +21,7 @@ class Wall:
             raise ValueError("Wall thickness and height must be positive and loss nonnegative.")
 
     def intersects(self, start: np.ndarray, end: np.ndarray) -> np.ndarray:
-        """Test broadcast link segments against the closed wall footprint or prism."""
+        """Segment intersection with the closed wall footprint or prism."""
         start, end = np.broadcast_arrays(np.asarray(start, float), np.asarray(end, float))
         if start.ndim == 0 or start.shape[-1] not in (2, 3):
             raise ValueError("Wall intersection needs 2D or 3D points.")
@@ -106,7 +103,7 @@ class Floorplan:
         return free
 
     def magnetic_field(self, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Return the field component along the sensing axis and its gradient in µT/m."""
+        """Field along the probe axis in µT and gradient in µT/m."""
         points = self._points(points)
         field = np.full(points.shape[:-1], self.background_ut, dtype=float)
         gradient = np.zeros_like(points)
@@ -124,7 +121,6 @@ class Floorplan:
 
 
 def cell_grid(floor: Floorplan, spacing_m: float) -> tuple[np.ndarray, np.ndarray]:
-    """Return a regular grid of cell centers and its axis-wise spacing."""
     if spacing_m <= 0:
         raise ValueError("Grid spacing must be positive.")
     divisions = np.ceil(np.asarray(floor.size_m) / spacing_m).astype(int)
@@ -147,8 +143,6 @@ class LinkState:
 
 @dataclass(frozen=True)
 class RicianChannel:
-    """Flat Rician snapshots with independent proper complex Gaussian diffuse terms."""
-
     reference_dbm: float = -36.0
     path_exponent: float = 2.15
     minimum_range_m: float = 0.35
@@ -165,7 +159,6 @@ class RicianChannel:
             raise ValueError("RSSI needs at least one pilot and positive readout noise.")
 
     def evaluate(self, floor: Floorplan, receivers: np.ndarray, beacons: np.ndarray) -> LinkState:
-        """Evaluate every receiver-to-beacon link and its local spatial derivatives."""
         receivers = np.asarray(receivers, dtype=float)[..., None, :]
         beacons = np.asarray(beacons, dtype=float)
         if beacons.ndim != 2:
@@ -202,7 +195,7 @@ class RicianChannel:
         snapshots: int = 1,
         receiver_noise: bool = True,
     ) -> np.ndarray:
-        """Sample complex voltage in sqrt(mW), with snapshots on the final axis."""
+        """Complex voltage in sqrt(mW), with snapshots on the last axis."""
         if snapshots < 1 or frequency_hz <= 0:
             raise ValueError("Snapshot count and carrier frequency must be positive.")
         diffuse_power = 10 ** (links.power_dbm / 10) / (1 + links.rician_k)
@@ -214,7 +207,7 @@ class RicianChannel:
         return coherent[..., None] + np.sqrt(diffuse_power + noise_power)[..., None] * diffuse
 
     def rssi_moments(self, links: LinkState) -> tuple[np.ndarray, np.ndarray]:
-        """Return the delta-method mean and standard deviation of pilot RSSI in dBm."""
+        """Delta-method RSSI mean in dBm and standard deviation in dB."""
         k_factor = links.rician_k
         relative_variance = (1 + 2 * k_factor) / ((1 + k_factor) ** 2 * self.rssi_pilots)
         scale = 10 / np.log(10)

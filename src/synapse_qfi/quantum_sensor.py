@@ -1,5 +1,3 @@
-"""Dephased RF and Larmor probes and their equatorial readout."""
-
 from dataclasses import dataclass
 
 import numpy as np
@@ -32,8 +30,6 @@ def rician_visibility(k_factor: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 @dataclass(frozen=True)
 class QuantumProbe:
-    """Three sensing qubits per beacon, prepared individually or with an RF–Larmor Bell pair."""
-
     mode: str = "bell"
     carrier_hz: float = 2.402e9
     tone_spacing_hz: float = 76e6
@@ -55,7 +51,7 @@ class QuantumProbe:
         return (2, 1) if self.mode == "bell" else (1, 1, 1)
 
     def response(self, floor: Floorplan, points: np.ndarray, links: LinkState) -> ProbeResponse:
-        """Return phase, contrast and spatial derivatives for each link and probe block."""
+        # match the channel's exp(-ikr) phase convention
         carrier_scale = -2 * np.pi * self.carrier_hz / C_M_S
         beat_scale = -2 * np.pi * self.tone_spacing_hz / C_M_S
         magnetic_scale = 2 * np.pi * self.larmor_hz_per_ut * self.interrogation_s
@@ -100,7 +96,7 @@ def probe_density(
     visibility_gradient: np.ndarray,
     qubits: int = 1,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Build a qubit or GHZ block and its derivatives in the computational basis."""
+    """State and derivatives on the |0...0> and |1...1> support."""
     if qubits < 1 or not 0 <= visibility <= 1:
         raise ValueError("A block needs qubits and a visibility in [0, 1].")
     phase_gradient = np.asarray(phase_gradient, dtype=float)
@@ -122,8 +118,6 @@ def probe_density(
 
 @dataclass(frozen=True)
 class EquatorialReadout:
-    """Independent plus-outcome counts at fixed logical equatorial axes."""
-
     shots_per_axis: int = 24
     axes_rad: tuple[float, ...] = (0.0, np.pi / 2)
 

@@ -1,25 +1,101 @@
 # Synapse
 
-Quantum Fisher information (QFI) optimal beacon placement and phase-based indoor positioning under multipath and geomagnetic anomalies.
+Ishan Narayan Shukla, Department of Computer Science & Engineering, IIIT Manipur
 
-Ishan Narayan Shukla, Department of Computer Science & Engineering, IIIT Manipur.
+<!-- abstract:start -->
 
-Synapse evaluates where to place indoor beacons when concrete walls attenuate the radio links, diffuse multipath reduces RF phase contrast, and a mapped magnetic field contributes a spatially varying Larmor phase.
+Synapse uses quantum Fisher information to place indoor beacons and track positions with Bell or product probes under concrete-wall loss, Rician fading, and mapped geomagnetic anomalies. In the 200-frame Bell probe simulation, phase-tracking RMSE was **5.46 mm** with uniform placement and **4.82 mm** with QFI-optimized placement.
 
-## Reproduce the benchmark
+<!-- abstract:end -->
 
-Use Python 3.12 with the versions in `requirements.txt`. Create a virtual environment with `python -m venv .venv` and use its interpreter for the commands below. Its executable is `.venv/bin/python` on POSIX and `.venv\Scripts\python.exe` on Windows.
+## Architecture
 
-```sh
-python -m pip install -r requirements.txt -e .
-python scripts/run_simulation.py
-python scripts/generate_figures.py --update-readme
-python -m pytest
+```mermaid
+flowchart TD
+    env["environment.py<br/>Wall loss, Rician links, geomagnetic field"]
+    probe["quantum_sensor.py<br/>Carrier, beat and Larmor blocks"]
+    info["fisher_bounds.py<br/>Per-link QFIM on free cells"]
+    sites["beacon_optimizer.py<br/>Uniform and QFI-optimized sites"]
+    run["benchmark.py<br/>Both layouts on the same route"]
+    rssi["estimators.py<br/>Weighted trilateration and EKF"]
+    phase["estimators.py<br/>Phase Bayes with local QFIM proposals"]
+    saved["results/<br/>Per-cell bounds, tracks and summary"]
+    figures["plotting.py<br/>Maps, trajectories and error CDFs"]
+    env --> probe --> info --> sites --> run
+    run -->|Rician pilot RSSI| rssi
+    run -->|RSSI and equatorial plus counts| phase
+    run -->|Quantum, equatorial and RSSI bounds| saved
+    rssi --> saved
+    phase --> saved
+    saved --> figures
 ```
 
-The simulation writes the configuration and metrics to `results/summary.json` and the tracking metrics to `results/summary.csv`. `results/bounds.csv` stores the local bounds by grid cell. `results/tracking.csv` stores the reference and estimated positions and their Euclidean errors for each frame. The figure script reads those files and renders the PNGs in `assets/` at 300 DPI. Its `--check-readme` option checks the benchmark tables against the saved summary.
+## Reference benchmark
 
-The default run evaluates the Bell probe under D-optimal placement. The following command evaluates the product probe under A-optimal placement.
+<!-- benchmark:start -->
+
+The run used seed `1729`, a 0.10 s sample interval, and 24 preparations per readout axis and beacon. Each layout uses 4 of 24 perimeter sites. The D-optimal search scored all 10,626 layouts on 422 free cells with a target spacing of 0.5 m.
+
+| Placement metric | Uniform | QFI-optimized |
+| --- | ---: | ---: |
+| Candidate indices | `0, 6, 12, 18` | `5, 11, 17, 23` |
+| Mean log det QFIM | 23.812 | 23.930 |
+| Mean QCRB trace (mm²) | 14.49 | 13.75 |
+| Median QCRB RMS (mm) | 3.80 | 3.63 |
+| Median equatorial CRB RMS (mm) | 4.86 | 4.59 |
+| Median RSSI CRB RMS (mm) | 835.40 | 677.56 |
+
+| Tracker | Uniform RMSE (mm) | QFI RMSE (mm) | Uniform p95 (mm) | QFI p95 (mm) |
+| --- | ---: | ---: | ---: | ---: |
+| RSSI trilateration | 642.23 | 529.31 | 1,212.72 | 987.15 |
+| RSSI EKF | 671.82 | 734.44 | 1,572.70 | 1,679.65 |
+| Phase Bayes | **5.46** | **4.82** | **8.79** | **9.10** |
+
+<!-- benchmark:end -->
+
+The uniform layout starts at the lower-left inset site and spaces the beacons by perimeter arc length. Tracking errors are Euclidean distances to the simulated reference. [Configuration and full-precision metrics](results/summary.json) · [Tracking metrics CSV](results/summary.csv) · [Per-cell bounds](results/bounds.csv) · [Per-frame estimates](results/tracking.csv)
+
+## Diagnostics
+
+![Quantum and equatorial bounds for the uniform and QFI-optimized layouts](assets/qcrb_heatmaps.png)
+
+*Fixed equatorial readout has a higher local RMS bound across the sampled floorplan. All four panels use the same scale.*
+
+![Reference path and tracker estimates in both layouts](assets/trajectory.png)
+
+*Phase Bayes follows the reference through the partition openings in both layouts. Triangles mark beacons.*
+
+![Empirical position-error distributions for the three trackers](assets/error_cdf.png)
+
+<!-- cdf:start -->
+
+*Median phase error is 4.10 mm with uniform placement and 3.54 mm with QFI-optimized placement.*
+
+<!-- cdf:end -->
+
+## Quickstart
+
+Use an active Python 3.12 virtual environment and run from the repository root.
+
+```sh
+pip install -r requirements.txt
+pip install -e .
+pytest -q
+python scripts/run_simulation.py --seed 1729 --steps 200 --probe bell --criterion logdet
+python scripts/generate_figures.py --check-readme
+```
+
+```text
+$ pytest -q
+..................                                                       [100%]
+18 passed in 3.73s
+
+$ python scripts/generate_figures.py --check-readme
+Wrote 3 PNGs to assets
+README metrics match results/summary.json
+```
+
+The figure script reads the saved CSVs and writes the diagnostics at 300 DPI. Use `--update-readme` to refresh the abstract, tables, and CDF caption from the current summary. For the product probe and A-optimal placement, write to a separate results directory.
 
 ```sh
 python scripts/run_simulation.py --probe product --criterion trace --output results/product-trace
@@ -28,14 +104,14 @@ python scripts/generate_figures.py --results results/product-trace --assets asse
 
 ## Channel and probes
 
-The geometry engine uses finite-width concrete partitions in 2D and finite-height prisms in 3D. Intersected partitions add fixed attenuation in dB. A blocked link also uses a lower Rician $K$ factor. For range $r$, mean received signal power $P$, and carrier wavenumber $k$, a phase-receiver snapshot is
+The geometry engine sums attenuation through finite-width concrete partitions in 2D and wall prisms in 3D. Blocked links use a lower Rician $K$ factor. At range $r$ and wavenumber $k$, the phase receiver samples
 
 $$
 h = \sqrt{\frac{P}{K + 1}} \left(\sqrt{K}\,e^{-ikr} + Z\right) + N,
 \qquad Z \sim \mathcal{CN}(0,1),\quad N \sim \mathcal{CN}(0,\sigma_{\mathrm{rx}}^2).
 $$
 
-The RSSI frontend averages Rician pilot powers in linear units before adding Gaussian readout error in dB. Its estimator and CRB use a Gaussian approximation from the first two moments of pilot power. The phase frontend incorporates receiver noise into $K_{\mathrm{eff}} = K/[1+(K+1)\sigma_{\mathrm{rx}}^2/P]$. Its visibility is the first circular moment of the Rician phasor.
+Here $P$ is mean received signal power. RSSI averages pilot powers before converting to dBm and adding readout noise. Its likelihood and bound use a delta-method Gaussian approximation. For the phase readout, let $K_{\mathrm{eff}} = K/[1+(K+1)\sigma_{\mathrm{rx}}^2/P]$. The first circular moment gives the RF visibility
 
 $$
 v_{\mathrm{RF}}
@@ -43,71 +119,23 @@ v_{\mathrm{RF}}
  \left[I_0(K_{\mathrm{eff}}/2) + I_1(K_{\mathrm{eff}}/2)\right].
 $$
 
-The probe encodes carrier phase, dual-tone beat phase, and Larmor phase relative to the background field. Signed Gaussian anomalies define the field along the sensor axis. The Larmor phase is $2\pi\gamma T(B-B_0)$, where $\gamma$ is in Hz/µT and $T$ is the interrogation time. The product probe uses three separate qubits. The Bell probe combines carrier and Larmor phases in a two-qubit block and retains a separate beat qubit, keeping the same qubit count per preparation.
+Signed Gaussian anomalies define the field along the probe axis. The Larmor phase is $2\pi\gamma T(B-B_0)$ relative to background field $B_0$. The product probe assigns one qubit each to carrier, beat, and Larmor phase. The Bell probe combines carrier and Larmor phase on a two-qubit block and keeps a separate beat qubit. Independent phase noise multiplies visibility factors, including those of the two beat tones. The Bell model also includes gate contrast.
 
-Each block has logical states $\lvert 0\ldots0\rangle$ and $\lvert 1\ldots1\rangle$ with off-diagonal coherence $v e^{-i\phi}/2$. Independent phase noise multiplies the corresponding visibilities. The beat visibility is the product of the two tone visibilities, and the Bell block includes the modeled gate contrast.
+## Information and tracking
 
-## Information and placement
-
-For spatial phase $\phi$ and visibility $v$, the block QFIM in position coordinates is
+On logical support $\lvert 0\ldots0\rangle$, $\lvert 1\ldots1\rangle$, each block has coherence $v e^{-i\phi}/2$. Its position QFIM is
 
 $$
 J_Q = v^2 \nabla\phi\,\nabla\phi^\mathsf{T}
       + \frac{\nabla v\,\nabla v^\mathsf{T}}{1-v^2}.
 $$
 
-The solver sums information across independent blocks, beacons and preparations. Tests cross-check the expression against a symmetric logarithmic derivative (SLD) eigensolver on the density matrices. The classical probe comparator uses the same preparations and fixed equatorial measurements with binomial plus counts and $p_+ = [1 + v\cos(\phi-\theta)]/2$. On full-rank cells the corresponding inverse matrices obey $\mathrm{QCRB} \preceq \mathrm{CRB}_{\mathrm{readout}}$. The independent RSSI CRB uses the Gaussian working model and its own observation budget. [Braunstein and Caves (1994)](https://doi.org/10.1103/PhysRevLett.72.3439)
+Information adds across independent blocks, links, and preparations. The classical probe comparator uses the same preparations and binomial plus counts at fixed equatorial axes, with $p_+ = [1 + v\cos(\phi-\theta)]/2$. The tests verify the matrix bound against this measurement and check the QFIM against the spectral symmetric logarithmic derivative formula. The plotted local RMS bound is $\sqrt{\operatorname{tr}(\mathrm{CRB})}$ for a locally unbiased estimate in one frame. [Braunstein and Caves (1994)](https://doi.org/10.1103/PhysRevLett.72.3439)
 
-D-optimal placement maximizes the mean log determinant of the floorplan QFIM. A-optimal placement minimizes the mean trace of its inverse. The search enumerates small layout sets. For larger sets it uses greedy additions and one-beacon exchanges from both uniform and greedy starts. A diagonal ridge stabilizes the search. The reported bounds use the unregularized matrices and treat singular coordinates as unidentifiable.
+D-optimal placement maximizes mean log determinant and A-optimal placement minimizes mean inverse trace. Both weight free cells equally. The search uses a diagonal ridge, while the reported bounds use the original information matrices and assign infinite trace to singular cells.
 
-The baseline selects evenly spaced perimeter candidates starting at the lower-left inset corner. The objective weights each free cell equally. The information matrices use derivatives within each wall-visibility region. The bound plots report $\sqrt{\operatorname{tr}(\mathrm{CRB})}$ for a single frame under the locally unbiased estimation assumption.
+The RSSI trackers share the same pilot data. Weighted trilateration fits ranges using mapped wall loss. The EKF propagates position and velocity, then updates with local RSSI Jacobians and clipped innovations. Phase Bayes also uses probe counts. RSSI and beat phase seed a grid search, and the particle filter uses the wrapped binomial likelihood with QFIM-scaled Metropolis proposals. [Arulampalam et al. (2002)](https://doi.org/10.1109/78.978374)
 
-## Tracking
+The simulation assumes calibrated beacon phases, a known magnetic map, independent diffuse snapshots, and a coherent component at the geometric phase on blocked links.
 
-Weighted trilateration initializes each frame from a grid of predicted RSSI and refines a range fit with mapped wall loss. The EKF uses the same RSSI with a constant-velocity state, local RSSI Jacobians, and clipped innovations across wall transitions.
-
-The phase filter uses RSSI and beat counts for a coarse initial search, then evaluates the full wrapped binomial likelihood on a finer grid. The particle filter applies the motion model and tempered likelihood updates. An inverse precision built from the motion prior and local QFIM scales symmetric Metropolis moves. Acceptance uses the transition density and measured likelihood. Within each layout all three trackers share the RSSI frames, and the phase filter also receives the simulated probe counts. [Arulampalam et al. (2002)](https://doi.org/10.1109/78.978374)
-
-The reference experiment assumes calibrated beacon phases, a known magnetic map, independent diffuse snapshots, and a coherent component at the geometric phase on blocked links. Its results describe this synthetic model and the specified measurement budgets.
-
-<!-- benchmark:start -->
-
-## Reference benchmark
-
-The reference run used seed `1729` and 200 steps sampled at 0.10 s intervals. The `bell` probe used 24 preparations per readout axis and beacon. The `logdet` criterion used exhaustive search over 10,626 layouts. Each layout used 4 of 24 candidates and was scored over 422 free cells at a target spacing of 0.5 m.
-
-| Layout | Candidate indices | Mean log det QFIM | Mean QCRB trace (cm²) | Median QCRB RMS (cm) | Median readout CRB RMS (cm) | Median RSSI CRB RMS (m) |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| Uniform | 0, 6, 12, 18 | 23.812 | 0.145 | 0.380 | 0.486 | 0.835 |
-| QFI-optimized | 5, 11, 17, 23 | 23.930 | 0.137 | 0.363 | 0.459 | 0.678 |
-
-| Layout | Estimator | Position RMSE (m) | Median error (m) | 95th percentile error (m) |
-| --- | --- | ---: | ---: | ---: |
-| Uniform | RSSI trilateration | 0.6422 | 0.4088 | 1.2127 |
-| Uniform | RSSI EKF | 0.6718 | 0.3967 | 1.5727 |
-| Uniform | Phase Bayes | 0.0055 | 0.0041 | 0.0088 |
-| QFI-optimized | RSSI trilateration | 0.5293 | 0.3792 | 0.9871 |
-| QFI-optimized | RSSI EKF | 0.7344 | 0.3023 | 1.6796 |
-| QFI-optimized | Phase Bayes | 0.0048 | 0.0035 | 0.0091 |
-
-<!-- benchmark:end -->
-
-Triangles in the floorplan plots mark beacons. Dark rectangles mark concrete partitions. Both layouts share the heatmap scale.
-
-![Local quantum and equatorial readout bounds on the floorplan](assets/qcrb_heatmaps.png)
-
-![Reference trajectory and estimated paths for both layouts](assets/trajectory.png)
-
-![Empirical CDF of position error for the three estimators](assets/error_cdf.png)
-
-## Source layout
-
-- `environment.py` handles geometry, field maps, and Rician snapshots.
-- `quantum_sensor.py` defines the logical probe states and readout.
-- `fisher_bounds.py` computes quantum and classical information and bounds.
-- `beacon_optimizer.py` selects discrete beacon sites.
-- `estimators.py` contains the three localization estimators.
-- `benchmark.py` defines the reference experiment and exports results.
-- `plotting.py` renders diagnostics from the saved tables.
-
-Citation metadata is in [CITATION.cff](CITATION.cff). The code is released under the [MIT License](LICENSE).
+[Citation metadata](CITATION.cff) · [MIT License](LICENSE)

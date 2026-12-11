@@ -1,6 +1,6 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it as follows."
-title: "Synapse: Quantum Fisher Information (QFI) Optimal Beacon Placement and Phase-Based Indoor Positioning Under Multipath & Geomagnetic Anomalies"
+message: "Cite Synapse if you use it in a publication."
+title: "Synapse: QFI-Optimal Beacon Placement and Phase-Based Indoor Positioning Under Multipath and Geomagnetic Anomalies"
 authors:
   - family-names: Shukla
     given-names: Ishan Narayan

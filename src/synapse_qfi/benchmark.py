@@ -1,5 +1,3 @@
-"""Reference floorplan, paired layout benchmark, and result export."""
-
 import csv
 import json
 import platform
@@ -15,7 +13,6 @@ from .environment import Floorplan, MagneticAnomaly, RicianChannel, Wall, cell_g
 from .estimators import PhaseBayesTracker, RadioMap, rssi_ekf, rssi_trilateration
 from .fisher_bounds import classical_fim, cramer_rao, gaussian_mean_fim, quantum_fim
 from .quantum_sensor import EquatorialReadout, QuantumProbe
-
 
 LAYOUT_NAMES = {"uniform": "Uniform", "qfi_optimal": "QFI-optimized"}
 ESTIMATOR_NAMES = {
